@@ -1,88 +1,83 @@
-from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth.decorators import login_required  # Импорт для защиты страниц от гостей
-from django.http import HttpResponseForbidden               # Импорт для выдачи ошибки, если юзер не автор
+from django.views.generic import ListView, DetailView, CreateView, UpdateView, DeleteView
+from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.urls import reverse_lazy
+from django.shortcuts import redirect
 from .models import Post, Category
 from .forms import PostForm, CategoryForm
 
-# 1. Функция отображения списка всех постов
-def post_list_view(request):
-    posts = Post.objects.all()
-    categories = Category.objects.all()
-    return render(request, 'posts/post_list.html', {'posts': posts, 'categories': categories})
+# 1. Список всех постов (с добавлением категорий в контекст)
+class PostListView(ListView):
+    model = Post
+    template_name = 'posts/post_list.html'
+    context_object_name = 'posts'
 
-# 2. Функция отображения одного конкретного поста
-def post_detail_view(request, pk):
-    post = get_object_or_404(Post, pk=pk)
-    return render(request, 'posts/post_detail.html', {'post': post})
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['categories'] = Category.objects.all()  # Передаем категории в шаблон
+        return context
 
-# 3. ИСПРАВЛЕННАЯ функция создания нового поста (теперь автоматически привязывает автора)
-@login_required(login_url='login')
-def post_create_view(request):
-    if request.method == 'POST':
-        form = PostForm(request.POST, request.FILES)
-        if form.is_valid():
-            post = form.save(commit=False)  # Замораживаем сохранение
-            post.author = request.user      # Принудительно пишем текущего юзера в поле author
-            post.save()                     # Теперь сохраняем в базу данных
-            return redirect('post_list')
-    else:
-        form = PostForm()
-    return render(request, 'posts/post_create.html', {'form': form})
+# 2. Детальное отображение одного поста
+class PostDetailView(DetailView):
+    model = Post
+    template_name = 'posts/post_detail.html'
+    context_object_name = 'post'
 
-# 4. Функция создания новой категории через форму
-def category_create_view(request):
-    if request.method == 'POST':
-        form = CategoryForm(request.POST)
-        if form.is_valid():
-            form.save()
-            return redirect('post_list')
-    else:
-        form = CategoryForm()
-    return render(request, 'posts/category_create.html', {'form': form})
+# 3. Создание нового поста (с авто-привязкой автора)
+class PostCreateView(LoginRequiredMixin, CreateView):
+    model = Post
+    form_class = PostForm
+    template_name = 'posts/post_create.html'
+    success_url = reverse_lazy('post_list')
+    login_url = 'login'
+
+    def form_valid(self, form):
+        form.instance.author = self.request.user  # Привязываем текущего юзера
+        return super().form_valid(form)
+
+# 4. Создание новой категории
+class CategoryCreateView(CreateView):
+    model = Category
+    form_class = CategoryForm
+    template_name = 'posts/category_create.html'
+    success_url = reverse_lazy('post_list')
 
 
 # =================================================================
-# КОД ДЛЯ ДОМАШНЕГО ЗАДАНИЯ (ФУНКЦИОНАЛ ПОЛЬЗОВАТЕЛЯ):
+# КОД ДЛЯ ДОМАШНЕГО ЗАДАНИЯ (ФУНКЦИОНАЛ ПОЛЬЗОВАТЕЛЯ НА КЛАССАХ):
 # =================================================================
 
-# 5. Список постов, принадлежащих авторизованному пользователю ("Мои посты")
-@login_required(login_url='login')
-def my_posts_view(request):
-    # Достаем только те посты, которые создал именно этот залогиненный юзер
-    posts = Post.objects.filter(author=request.user)
-    return render(request, 'posts/my_posts.html', {'posts': posts})
+# 5. Список постов авторизованного пользователя ("Мои посты")
+class MyPostsView(LoginRequiredMixin, ListView):
+    model = Post
+    template_name = 'posts/my_posts.html'
+    context_object_name = 'posts'
+    login_url = 'login'
 
-# 6. Редактирование постов с обязательной проверкой User'а
-@login_required(login_url='login')
-def post_update_view(request, pk):
-    post = get_object_or_404(Post, pk=pk)
-    
-    # ПРОВЕРКА USER'A: если текущий юзер НЕ автор поста — выкидываем ошибку 403
-    if post.author != request.user:
-        return HttpResponseForbidden("Вы не можете редактировать чужие публикации!")
-        
-    if request.method == 'POST':
-        # Передаем request.FILES, чтобы картинка (image) успешно обновлялась
-        form = PostForm(request.POST, request.FILES, instance=post)
-        if form.is_valid():
-            form.save()
-            return redirect('my_posts')  # Перенаправляем обратно в "Мои посты"
-    else:
-        form = PostForm(instance=post)
-        
-    return render(request, 'posts/post_update.html', {'form': form, 'post': post})
+    def get_queryset(self):
+        # Фильтруем посты: только те, где автор — текущий пользователь
+        return Post.objects.filter(author=self.request.user)
 
-# 7. Удаление постов с обязательной проверкой User'а
-@login_required(login_url='login')
-def post_delete_view(request, pk):
-    post = get_object_or_404(Post, pk=pk)
-    
-    # ПРОВЕРКА USER'A: если удалить пытается НЕ автор — блокируем
-    if post.author != request.user:
-        return HttpResponseForbidden("Вы не можете удалить чужую публикацию!")
-        
-    if request.method == 'POST':
-        post.delete()
-        return redirect('my_posts')  # После удаления возвращаем на список "Мои посты"
-        
-    return render(request, 'posts/post_delete_confirm.html', {'post': post})
+# 6. Редактирование поста (с проверкой на то, что юзер является автором)
+class PostUpdateView(LoginRequiredMixin, UserPassesTestMixin, UpdateView):
+    model = Post
+    form_class = PostForm
+    template_name = 'posts/post_update.html'
+    success_url = reverse_lazy('my_posts')
+    login_url = 'login'
+
+    # Тест-проверка: метод возвращает True, если юзер автор, иначе выдает ошибку 403 (Forbidden)
+    def test_func(self):
+        post = self.get_object()
+        return post.author == self.request.user
+
+# 7. Удаление поста (с проверкой на то, что юзер является автором)
+class PostDeleteView(LoginRequiredMixin, UserPassesTestMixin, DeleteView):
+    model = Post
+    template_name = 'posts/post_delete_confirm.html'
+    success_url = reverse_lazy('my_posts')
+    login_url = 'login'
+
+    # Такая же проверка на авторство перед удалением
+    def test_func(self):
+        post = self.get_object()
+        return post.author == self.request.user

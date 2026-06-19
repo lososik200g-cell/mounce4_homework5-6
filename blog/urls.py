@@ -1,29 +1,36 @@
 from django.contrib import admin
-from django.urls import path, include # <-- Добавили include для путей пользователей
+from django.urls import path, include
+from django.conf import settings
+from django.conf.urls.static import static
+from django.views.generic import RedirectView  # 1. ДОБАВИЛИ ИМПОРТ ТУТ
+
+# Импортируем все наши новые классы-представления
 from posts.views import (
-    post_list_view, 
-    post_detail_view, 
-    post_create_view, 
-    category_create_view,
-    my_posts_view,      # <-- Добавили импорт списка "Мои посты"
-    post_update_view,    # <-- Добавили импорт редактирования
-    post_delete_view     # <-- Добавили импорт удаления
+    PostListView, PostDetailView, PostCreateView, 
+    CategoryCreateView, MyPostsView, PostUpdateView, PostDeleteView
 )
 
 urlpatterns = [
+    # 2. ВСТАВИЛИ СЮДА: Перенаправляет пустой путь '/' на '/posts/'
+    path('', RedirectView.as_view(url='posts/', permanent=False)), 
+    
     path('admin/', admin.site.urls),
-    path('posts/', post_list_view, name='post_list'),             
-    path('posts/<int:pk>/', post_detail_view, name='post_detail'), 
-    path('posts/create/', post_create_view, name='post_create'),
-    path('categories/create/', category_create_view, name='category_create'),
     
-    # =================================================================
-    # НОВЫЕ МАРШРУТЫ ДЛЯ ТВОЕГО ДЗ (СТРОГО ВНУТРИ ПРОЕКТА HOMEWORK1):
-    # =================================================================
-    path('posts/my/', my_posts_view, name='my_posts'),                              # Страница "Мои посты"
-    path('posts/<int:pk>/update/', post_update_view, name='post_update'),            # Страница редактирования
-    path('posts/<int:pk>/delete/', post_delete_view, name='post_delete'),            # Страница удаления
+    # Маршруты блога
+    path('posts/', PostListView.as_view(), name='post_list'),
+    path('posts/<int:pk>/', PostDetailView.as_view(), name='post_detail'),
+    path('posts/create/', PostCreateView.as_view(), name='post_create'), 
+    path('categories/create/', CategoryCreateView.as_view(), name='category_create'),
     
-    # Подключение путей авторизации (вход, выход, регистрация)
-    path('', include('users.urls')),
+    # Пользовательский функционал (ДЗ)
+    path('posts/my/', MyPostsView.as_view(), name='my_posts'),
+    path('posts/<int:pk>/update/', PostUpdateView.as_view(), name='post_update'),
+    path('posts/<int:pk>/delete/', PostDeleteView.as_view(), name='post_delete'),
+    
+    # Подключение авторизации пользователей
+    # (Джанго проверит пути из users.urls, если они не пустые, например login/)
+    path('', include('users.urls')), 
 ]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
